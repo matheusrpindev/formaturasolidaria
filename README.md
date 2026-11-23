@@ -1,6 +1,6 @@
 # Formaturas Solidárias — sistema de inscrições
 
-Sistema web do projeto Formaturas Solidárias (Itaquaquecetuba): inscrição de formandos e
+Sistema web do projeto Formaturas Solidárias (Alto Tietê): inscrição de formandos e
 acompanhantes, ingresso solidário (1 litro de leite por pessoa, entregue no dia) e painéis para
 comissão, direção e administração.
 

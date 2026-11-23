@@ -5,9 +5,11 @@ import {
   type Aluno,
   type Escola,
   MAX_EXTRAS_PEDIDO,
+  RESERVA_POR_ALUNO,
   SQL_SALDO_LIVRE,
   VAGAS_POR_ALUNO,
   acompanhantesDoAluno,
+  promoverFila,
   formatarCerimonia,
   formatarData,
   formatarTelefone,
@@ -57,7 +59,7 @@ publicRoutes.get('/', async (c) => {
         <div class="hero-veu" />
         <div class="hero-conteudo">
           <p class="hero-sobre">
-            Projeto social · Itaquaquecetuba
+            Projeto social · Alto Tietê
             <br />
             {total > 0 ? `${total} escola${total === 1 ? '' : 's'}` : 'Próxima edição em breve'}
           </p>
@@ -311,11 +313,11 @@ async function carregarAlunoDaEscola(c: any): Promise<{ escola: Escola; aluno: A
 }
 
 const OPCOES_ACOMP = [
-  { valor: '0', titulo: '0', rotulo: 'vou sozinho(a)' },
-  { valor: '1', titulo: '1', rotulo: 'acompanhante' },
-  { valor: '2', titulo: '2', rotulo: 'acompanhantes' },
-  { valor: '3', titulo: '3', rotulo: 'acompanhantes' },
-  { valor: 'mais', titulo: '+3', rotulo: 'mais de 3' },
+  { valor: '0', titulo: '0', rotulo: 'só eu' },
+  { valor: '1', titulo: '1', rotulo: 'pessoa' },
+  { valor: '2', titulo: '2', rotulo: 'pessoas' },
+  { valor: '3', titulo: '3', rotulo: 'pessoas' },
+  { valor: 'mais', titulo: '4', rotulo: 'se houver vaga' },
 ];
 const MAX_FICHAS = VAGAS_POR_ALUNO + MAX_EXTRAS_PEDIDO;
 
@@ -330,7 +332,7 @@ const JS_FICHAS = `
     var mais = !!r && r.value === 'mais';
     var pedido = document.querySelector('[data-pedido-extra]');
     if (pedido) { pedido.hidden = !mais; pedido.disabled = !mais; }
-    var sel = document.querySelector('select[name="qtd_extras_pedido"]');
+    var sel = document.querySelector('[name="qtd_extras_pedido"]');
     var n = !r ? 0 : mais ? 3 + (sel ? parseInt(sel.value, 10) || 0 : 0) : parseInt(r.value, 10);
     var fichas = document.querySelectorAll('fieldset[data-acomp]');
     for (var i = 0; i < fichas.length; i++) {
@@ -441,24 +443,16 @@ const FormInscricao = (p: { escola: Escola; aluno: Aluno; erros?: string[]; valo
               ))}
             </div>
             <p class="ajuda">
-              Todo formando tem direito a até 3 acompanhantes. Precisa de mais? Escolha “mais de 3”.
+              Todo formando tem direito a até 3 acompanhantes. Precisa de um 4º? Escolha “4”.
             </p>
 
             <fieldset class="pedido-extra" data-pedido-extra hidden={!mais} disabled={!mais}>
-              <label for="qtd_extras_pedido" style="margin-top:0">
-                Quantas pessoas a mais, além das 3?
-              </label>
-              <select id="qtd_extras_pedido" name="qtd_extras_pedido">
-                {Array.from({ length: MAX_EXTRAS_PEDIDO }, (_, k) => k + 1).map((n) => (
-                  <option value={String(n)} selected={pedido === n}>
-                    {n} {n === 1 ? 'pessoa' : 'pessoas'} a mais
-                  </option>
-                ))}
-              </select>
-              <p class="ajuda">
-                As 3 primeiras estão garantidas. As vagas a mais vêm das vagas que outros formandos não
-                usaram: se houver vaga sobrando, ela já fica com você. Se não houver agora, o pedido fica
-                em espera e a comissão entra em contato se abrirem vagas.
+              <input type="hidden" name="qtd_extras_pedido" value="1" />
+              <p class="ajuda" style="margin:0">
+                O 4º acompanhante depende de vaga: cada formatura tem limite de pessoas, e a vaga a mais vem
+                de quem leva menos acompanhantes. Se houver vaga, ela já fica com você. Se não houver agora,
+                o pedido fica na fila e, se alguém levar menos acompanhantes, a vaga é liberada para você
+                automaticamente, por ordem de pedido.
               </p>
             </fieldset>
 
@@ -556,7 +550,7 @@ publicRoutes.post('/e/:slug/inscrever/:id', async (c) => {
     qtd = VAGAS_POR_ALUNO;
     pedido = parseInt(v['qtd_extras_pedido'] ?? '', 10);
     if (isNaN(pedido) || pedido < 1 || pedido > MAX_EXTRAS_PEDIDO) {
-      erros.push(`Diga quantas pessoas a mais vai levar (de 1 a ${MAX_EXTRAS_PEDIDO}).`);
+      erros.push('Pedido de vaga a mais inválido. Escolha de novo quantos acompanhantes vai levar.');
       pedido = 0;
     }
   }
@@ -576,23 +570,25 @@ publicRoutes.post('/e/:slug/inscrever/:id', async (c) => {
   // e as fichas só entram se o código gravado for o deste pedido.
   const codigo = gerarCodigo();
   const db = c.env.DB;
+  const devolve = RESERVA_POR_ALUNO - (1 + qtd); // lugares da reserva que este aluno não vai usar
   const resultados = await db.batch([
-    // Vagas a mais: concede o que houver sobrando na escola, depois de reservar o
-    // que a fila de espera aguarda, no mesmo comando (sem disputa entre pedidos).
+    // Vaga a mais: o aluno ainda conta com a reserva cheia (ele + 4) no saldo; ao se
+    // inscrever com ele + qtd, devolve a diferença. Concede o que couber nas vagas
+    // livres da formatura (já descontada a fila de espera), no mesmo comando.
     db.prepare(
       `UPDATE alunos SET inscrito_em = datetime('now'), qtd_acompanhantes = ?, telefone = ?, endereco = ?,
          data_nascimento = ?, codigo = ?,
-         qtd_extras = MAX(0, MIN(?, ${SQL_SALDO_LIVRE})),
-         qtd_espera = ? - MAX(0, MIN(?, ${SQL_SALDO_LIVRE})),
-         espera_desde = CASE WHEN ? > MAX(0, MIN(?, ${SQL_SALDO_LIVRE})) THEN datetime('now') END,
-         extra_autorizado_por = CASE WHEN MAX(0, MIN(?, ${SQL_SALDO_LIVRE})) > 0 THEN 'Vagas sobrando (automático)' END
+         qtd_extras = MAX(0, MIN(?, ${SQL_SALDO_LIVRE} + ?)),
+         qtd_espera = ? - MAX(0, MIN(?, ${SQL_SALDO_LIVRE} + ?)),
+         espera_desde = CASE WHEN ? > MAX(0, MIN(?, ${SQL_SALDO_LIVRE} + ?)) THEN datetime('now') END,
+         extra_autorizado_por = CASE WHEN MAX(0, MIN(?, ${SQL_SALDO_LIVRE} + ?)) > 0 THEN 'Vaga disponível (automático)' END
        WHERE id = ? AND inscrito_em IS NULL`
     ).bind(
       qtd, formando.telefone, formando.endereco, formando.nascimento, codigo,
-      pedido, escola.id,
-      pedido, pedido, escola.id,
-      pedido, pedido, escola.id,
-      pedido, escola.id,
+      pedido, escola.id, escola.id, devolve,
+      pedido, pedido, escola.id, escola.id, devolve,
+      pedido, pedido, escola.id, escola.id, devolve,
+      pedido, escola.id, escola.id, devolve,
       aluno.id
     ),
     db.prepare(
@@ -615,6 +611,8 @@ publicRoutes.post('/e/:slug/inscrever/:id', async (c) => {
     escola_id: escola.id,
     detalhe: pedido > 0 ? `${qtd} acompanhante(s) + pediu ${pedido} vaga(s) a mais` : `${qtd} acompanhante(s)`,
   });
+  // Quem levou menos libera lugar: a fila de espera é atendida na hora.
+  await promoverFila(db, escola.id);
   return c.redirect(`/c/${codigo}`);
 });
 
@@ -670,7 +668,7 @@ publicRoutes.get('/c/:codigo', async (c) => {
                   Pedido de {aluno.qtd_espera} vaga{aluno.qtd_espera === 1 ? '' : 's'} a mais em espera
                 </b>
                 {emEspera.length > 0 && <span> ({emEspera.map((f) => f.nome).join(', ')})</span>}. No momento
-                ainda estamos fechando as turmas. Se abrirem vagas, a comissão fala com você
+                ainda estamos fechando as turmas. Se abrir vaga, ela é liberada automaticamente aqui no ingresso e a comissão avisa você
                 {aluno.telefone ? ` pelo ${formatarTelefone(aluno.telefone)}` : ''}.
               </div>
             )}

@@ -9,6 +9,7 @@ import {
   SQL_SALDO,
   acompanhantesDoAluno,
   dataHoraBrasilia,
+  promoverFila,
   formatarCerimonia,
   formatarData,
   formatarTelefone,
@@ -116,7 +117,7 @@ async function renderDashboard(c: any, escolaId: number, somenteLeitura: boolean
         <div class="kpis">
           <Kpi valor={`${kpis.inscritos} / ${kpis.total_lista}`} rotulo="inscritos sobre a lista de formandos" />
           <Kpi valor={kpis.ingressos} rotulo="ingressos usados (formandos + acompanhantes)" />
-          <Kpi valor={kpis.saldo} rotulo="vagas sobrando (de quem levou menos de 3)" />
+          <Kpi valor={Math.max(0, kpis.saldo)} rotulo={`vagas sobrando — limite de ${kpis.capacidade}, cada aluno da lista reserva 5 lugares`} />
           <Kpi
             valor={kpis.espera}
             rotulo={`vagas a mais em espera${kpis.familias_espera ? ` (${kpis.familias_espera} família${kpis.familias_espera === 1 ? '' : 's'})` : ''}`}
@@ -134,8 +135,7 @@ async function renderDashboard(c: any, escolaId: number, somenteLeitura: boolean
           <div class="cartao">
             <h2>Fila de espera</h2>
             <p class="ajuda">
-              Famílias que pediram mais de 3 acompanhantes quando não havia vaga sobrando, por ordem de
-              pedido. Vagas sobrando agora: <b>{Math.max(0, kpis.saldo)}</b>.
+              Famílias que pediram o 4º acompanhante quando não havia vaga, por ordem de pedido. Quando alguém leva menos acompanhantes, a vaga é liberada automaticamente para o primeiro da fila e aparece no ingresso da família. Avise quem for atendido. Vagas sobrando agora: <b>{Math.max(0, kpis.saldo)}</b>.
               {!somenteLeitura && kpis.saldo > 0 && ' Ao liberar, avise a família pelo telefone.'}
             </p>
             <div class="fila">
@@ -312,7 +312,7 @@ async function carregarAlunoPermitido(c: any): Promise<{ u: SessUser; aluno: Alu
 
 async function paginaFicha(c: any, u: SessUser, aluno: Aluno, escola: Escola, aviso?: { ok?: string; erro?: string }) {
   const fichas: Acompanhante[] = await acompanhantesDoAluno(c.env.DB, aluno.id);
-  const saldoRow = await c.env.DB.prepare(`SELECT ${SQL_SALDO} AS saldo`).bind(escola.id).first<{ saldo: number }>();
+  const saldoRow = await c.env.DB.prepare(`SELECT ${SQL_SALDO} AS saldo`).bind(escola.id, escola.id).first<{ saldo: number }>();
   const saldo = saldoRow?.saldo ?? 0;
   const urlBase = new URL(c.req.url);
   const voltar = u.papel === 'admin' ? `/painel/escola/${escola.id}` : '/painel';
@@ -513,6 +513,7 @@ painelRoutes.post('/painel/aluno/:id', async (c) => {
       aluno_id: aluno.id,
       escola_id: escola.id,
     });
+    await promoverFila(c.env.DB, escola.id);
     return c.redirect(u.papel === 'admin' ? `/painel/escola/${escola.id}` : '/painel');
   }
 
@@ -527,7 +528,7 @@ painelRoutes.post('/painel/aluno/:id', async (c) => {
            qtd_extras = qtd_extras + MAX(0, MIN(qtd_espera, ${SQL_SALDO})),
            qtd_espera = qtd_espera - MAX(0, MIN(qtd_espera, ${SQL_SALDO}))
          WHERE id = ? AND inscrito_em IS NOT NULL`
-      ).bind(`Fila de espera (liberado por ${u.nome})`, escola.id, escola.id, aluno.id),
+      ).bind(`Fila de espera (liberado por ${u.nome})`, escola.id, escola.id, escola.id, escola.id, aluno.id),
       db.prepare(
         `UPDATE acompanhantes SET situacao = 'confirmado'
          WHERE aluno_id = ? AND ordem <= (SELECT qtd_acompanhantes + qtd_extras FROM alunos WHERE id = ?)`
@@ -601,6 +602,7 @@ painelRoutes.post('/painel/aluno/:id', async (c) => {
       detalhe: `acomp=${qtd} extras=${extras} espera=${espera}`,
     });
   }
+  await promoverFila(c.env.DB, escola.id);
 
   aluno = (await c.env.DB.prepare('SELECT * FROM alunos WHERE id = ?').bind(aluno.id).first<Aluno>())!;
   return paginaFicha(c, u, aluno, escola, { ok: 'Alterações salvas.' });

@@ -252,7 +252,7 @@ select { appearance: none; background-image: url("data:image/svg+xml,%3Csvg xmln
   overflow: hidden; white-space: nowrap; clip: rect(0 0 0 0); clip-path: inset(50%);
 }
 .opcao b { display: block; font-size: 26px; font-weight: 800; line-height: 1.1; letter-spacing: -0.03em; }
-.opcao span { display: block; overflow-wrap: anywhere; font-size: 12px; color: var(--muted); font-weight: 500; margin-top: 2px; }
+.opcao span { display: block; font-size: 12px; color: var(--muted); font-weight: 500; margin-top: 2px; }
 /* Regras separadas de propósito: se o navegador não entender :has(),
    ele descarta só aquela regra e a classe .marcada (via JS) continua valendo. */
 .opcao.marcada { border-color: var(--verde); background: var(--verde-suave); box-shadow: inset 0 0 0 1px var(--verde); }
@@ -460,11 +460,11 @@ export const Layout: FC<{
 }> = (props) => {
   const descricao =
     props.descricao ??
-    'Formatura gratuita para escolas públicas de Itaquaquecetuba. O ingresso é 1 litro de leite por pessoa, entregue no dia da cerimônia.';
+    'Formatura gratuita para escolas públicas do Alto Tietê. O ingresso é 1 litro de leite por pessoa, entregue no dia da cerimônia.';
   const titulo = `${props.titulo} · Formaturas Solidárias`;
   // Título que aparece na prévia do link no WhatsApp.
   const tituloCompartilhado =
-    props.titulo === 'Início' ? 'Formaturas Solidárias · Itaquaquecetuba' : titulo;
+    props.titulo === 'Início' ? 'Formaturas Solidárias · Alto Tietê' : titulo;
   return (
     <html lang="pt-BR">
       <head>
@@ -496,7 +496,7 @@ export const Layout: FC<{
               <strong>
                 Formaturas <span>Solidárias</span>
               </strong>
-              <small>Itaquaquecetuba</small>
+              <small>Alto Tietê</small>
             </a>
             <nav class="topo-nav">
               {props.usuario ? (
@@ -522,7 +522,7 @@ export const Layout: FC<{
         <footer class="rodape">
           <div class="rodape-inner">
             <div>
-              <b>Formaturas Solidárias</b> · Itaquaquecetuba
+              <b>Formaturas Solidárias</b> · Alto Tietê
               <br />O ingresso é 1 litro de leite por pessoa, entregue no dia.
             </div>
             <div>

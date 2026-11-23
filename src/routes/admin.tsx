@@ -7,6 +7,7 @@ import {
   dataHoraBrasilia,
   formatarData,
   gravarConfig,
+  promoverFila,
   kpisEscola,
   lerConfig,
   normalizar,
@@ -170,7 +171,7 @@ adminRoutes.get('/admin/escolas/nova', (c) => {
           <form method="post" action="/admin/escolas/nova">
             <label for="ne-nome">Nome da escola</label>
             <input id="ne-nome" type="text" name="nome" required minlength={3} placeholder="E.E. Professora..." />
-            <label for="ne-cap">Capacidade da cerimônia <span class="opcional">(lugares no CEMI, opcional)</span></label>
+            <label for="ne-cap">Limite de pessoas na formatura <span class="opcional">(se vazio, 1000)</span></label>
             <input id="ne-cap" type="number" name="capacidade" min="1" />
             <div class="duas-col">
               <div>
@@ -259,7 +260,7 @@ async function paginaEscola(c: any, escolaId: number, aviso?: { ok?: string; err
           <form method="post" action={`/admin/escolas/${escola.id}`}>
             <label for="ee-nome">Nome</label>
             <input id="ee-nome" type="text" name="nome" value={escola.nome} required minlength={3} />
-            <label for="ee-cap">Capacidade</label>
+            <label for="ee-cap">Limite de pessoas na formatura <span class="opcional">(se vazio, 1000)</span></label>
             <input id="ee-cap" type="number" name="capacidade" min="1" value={escola.capacidade ?? ''} />
             <div class="duas-col">
               <div>
@@ -373,7 +374,9 @@ adminRoutes.post('/admin/escolas/:id', async (c) => {
     'UPDATE escolas SET nome = ?, capacidade = ?, prazo_inscricao = ?, link_grupo_whatsapp = ?, status = ?, data_cerimonia = ?, hora_cerimonia = ? WHERE id = ?'
   ).bind(nome, isNaN(capacidade) ? null : capacidade, prazo, grupo, status, dataCer, horaCer, id).run();
   await registrarAuditoria(c.env.DB, { usuario_id: c.get('usuario')!.id, acao: 'editou_escola', escola_id: id });
-  return paginaEscola(c, id, { ok: 'Escola atualizada.' });
+  // Se o limite aumentou, a fila de espera pode ser atendida.
+  const liberadas = await promoverFila(c.env.DB, id);
+  return paginaEscola(c, id, { ok: liberadas > 0 ? `Escola atualizada. ${liberadas} vaga(s) da fila de espera liberada(s).` : 'Escola atualizada.' });
 });
 
 // ---------- Importação ----------

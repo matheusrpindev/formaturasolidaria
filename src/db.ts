@@ -72,24 +72,78 @@ export type Acompanhante = {
 
 /** Acompanhantes que todo formando pode levar. */
 export const VAGAS_POR_ALUNO = 3;
-/** Máximo de vagas extras que uma família pode pedir pelo formulário. */
-export const MAX_EXTRAS_PEDIDO = 7;
+/** Vagas a mais que uma família pode pedir pelo formulário (a 4ª pessoa). */
+export const MAX_EXTRAS_PEDIDO = 1;
+/** Lugares que cada aluno da lista reserva até se inscrever: ele e mais 4 acompanhantes. */
+export const RESERVA_POR_ALUNO = 5;
+/** Limite de pessoas por formatura quando a escola não tem um próprio. */
+export const CAPACIDADE_PADRAO = 1000;
 
 /**
- * Vagas sobrando na escola (SQL, um parâmetro: escola_id). Quem ainda não se
- * inscreveu conta como se fosse usar as 3 vagas; quem se inscreveu com menos
- * libera a diferença; extras concedidos consomem do saldo.
+ * Lugares sobrando na formatura (SQL, dois parâmetros: escola_id, escola_id).
+ * Limite da escola (padrão 1000) menos o que está reservado: cada aluno ainda
+ * não inscrito reserva 5 lugares (ele + 4); quem se inscreveu ocupa só o que
+ * usou (ele + acompanhantes + extras). Quem leva menos deixa lugar sobrando.
  */
-export const SQL_SALDO = `(SELECT COALESCE(SUM(3 - qtd_acompanhantes - qtd_extras), 0)
-  FROM alunos WHERE escola_id = ? AND inscrito_em IS NOT NULL)`;
+export const SQL_SALDO = `(SELECT COALESCE((SELECT capacidade FROM escolas WHERE id = ?), ${CAPACIDADE_PADRAO})
+    - COALESCE(SUM(CASE WHEN inscrito_em IS NOT NULL THEN 1 + qtd_acompanhantes + qtd_extras ELSE ${RESERVA_POR_ALUNO} END), 0)
+  FROM alunos WHERE escola_id = ?)`;
 
 /**
- * Vagas sobrando que um pedido NOVO pode pegar (SQL, um parâmetro: escola_id):
- * o saldo menos o que a fila de espera já está aguardando, para ninguém passar
- * na frente de quem pediu antes.
+ * Lugares sobrando que um pedido NOVO pode pegar (SQL, dois parâmetros: escola_id, escola_id):
+ * o saldo menos o que a fila de espera já aguarda, para ninguém passar na frente
+ * de quem pediu antes.
  */
-export const SQL_SALDO_LIVRE = `(SELECT COALESCE(SUM(3 - qtd_acompanhantes - qtd_extras - qtd_espera), 0)
-  FROM alunos WHERE escola_id = ? AND inscrito_em IS NOT NULL)`;
+export const SQL_SALDO_LIVRE = `(SELECT COALESCE((SELECT capacidade FROM escolas WHERE id = ?), ${CAPACIDADE_PADRAO})
+    - COALESCE(SUM(CASE WHEN inscrito_em IS NOT NULL THEN 1 + qtd_acompanhantes + qtd_extras + qtd_espera ELSE ${RESERVA_POR_ALUNO} END), 0)
+  FROM alunos WHERE escola_id = ?)`;
+
+/**
+ * Atende a fila de espera da formatura, por ordem de pedido, enquanto houver lugar
+ * sobrando. Chamado sempre que alguém libera lugar (inscrição com menos
+ * acompanhantes, cancelamento, ajuste da comissão, aumento do limite).
+ * Cada passo lê e usa o saldo no mesmo comando, então dois pedidos simultâneos
+ * não pegam o mesmo lugar. Devolve quantas vagas foram liberadas.
+ */
+export async function promoverFila(db: D1Database, escolaId: number): Promise<number> {
+  const fila = (
+    await db
+      .prepare(
+        'SELECT id, nome, qtd_espera FROM alunos WHERE escola_id = ? AND inscrito_em IS NOT NULL AND qtd_espera > 0 ORDER BY espera_desde, id'
+      )
+      .bind(escolaId)
+      .all<{ id: number; nome: string; qtd_espera: number }>()
+  ).results;
+  let total = 0;
+  for (const a of fila) {
+    const antes = await db.prepare('SELECT qtd_espera FROM alunos WHERE id = ?').bind(a.id).first<{ qtd_espera: number }>();
+    await db.batch([
+      db.prepare(
+        `UPDATE alunos SET
+           extra_autorizado_por = COALESCE(extra_autorizado_por, 'Fila de espera (automático)'),
+           qtd_extras = qtd_extras + MAX(0, MIN(qtd_espera, ${SQL_SALDO})),
+           qtd_espera = qtd_espera - MAX(0, MIN(qtd_espera, ${SQL_SALDO}))
+         WHERE id = ? AND inscrito_em IS NOT NULL`
+      ).bind(escolaId, escolaId, escolaId, escolaId, a.id),
+      db.prepare(
+        `UPDATE acompanhantes SET situacao = 'confirmado'
+         WHERE aluno_id = ? AND ordem <= (SELECT qtd_acompanhantes + qtd_extras FROM alunos WHERE id = ?)`
+      ).bind(a.id, a.id),
+      db.prepare('UPDATE alunos SET espera_desde = NULL WHERE id = ? AND qtd_espera = 0').bind(a.id),
+    ]);
+    const depois = await db.prepare('SELECT qtd_espera FROM alunos WHERE id = ?').bind(a.id).first<{ qtd_espera: number }>();
+    const liberadas = (antes?.qtd_espera ?? 0) - (depois?.qtd_espera ?? 0);
+    if (liberadas <= 0) break; // acabou o lugar sobrando
+    total += liberadas;
+    await registrarAuditoria(db, {
+      acao: 'vaga_liberada_fila',
+      aluno_id: a.id,
+      escola_id: escolaId,
+      detalhe: `${liberadas} vaga(s) liberada(s) automaticamente da fila de espera`,
+    });
+  }
+  return total;
+}
 
 export async function acompanhantesDoAluno(db: D1Database, alunoId: number): Promise<Acompanhante[]> {
   const r = await db
@@ -132,6 +186,8 @@ export type Kpis = {
   saldo: number;
   espera: number;
   familias_espera: number;
+  capacidade: number;
+  reservado: number;
 };
 
 export function normalizar(texto: string): string {
@@ -165,12 +221,14 @@ export async function kpisEscola(db: D1Database, escolaId: number): Promise<Kpis
        COUNT(*) AS total_lista,
        COALESCE(SUM(CASE WHEN inscrito_em IS NOT NULL THEN 1 ELSE 0 END), 0) AS inscritos,
        COALESCE(SUM(CASE WHEN inscrito_em IS NOT NULL THEN 1 + qtd_acompanhantes + qtd_extras ELSE 0 END), 0) AS ingressos,
-       COALESCE(SUM(CASE WHEN inscrito_em IS NOT NULL THEN 3 - qtd_acompanhantes - qtd_extras ELSE 0 END), 0) AS saldo,
+       COALESCE(SUM(CASE WHEN inscrito_em IS NOT NULL THEN 1 + qtd_acompanhantes + qtd_extras ELSE ${RESERVA_POR_ALUNO} END), 0) AS reservado,
+       COALESCE((SELECT capacidade FROM escolas WHERE id = ?), ${CAPACIDADE_PADRAO}) AS capacidade,
        COALESCE(SUM(CASE WHEN inscrito_em IS NOT NULL THEN qtd_espera ELSE 0 END), 0) AS espera,
        COALESCE(SUM(CASE WHEN inscrito_em IS NOT NULL AND qtd_espera > 0 THEN 1 ELSE 0 END), 0) AS familias_espera
      FROM alunos WHERE escola_id = ?`
-  ).bind(escolaId).first<Kpis>();
-  return r ?? { total_lista: 0, inscritos: 0, ingressos: 0, saldo: 0, espera: 0, familias_espera: 0 };
+  ).bind(escolaId, escolaId).first<Omit<Kpis, 'saldo'>>();
+  const k = r ?? { total_lista: 0, inscritos: 0, ingressos: 0, reservado: 0, capacidade: CAPACIDADE_PADRAO, espera: 0, familias_espera: 0 };
+  return { ...k, saldo: k.capacidade - k.reservado };
 }
 
 export async function registrarAuditoria(
