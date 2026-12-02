@@ -1,35 +1,37 @@
 import type { Child, FC } from 'hono/jsx';
 import type { SessUser } from './auth';
 
-// Favicon provisório (quadrado com gradiente da identidade + capelo).
-// Trocar pelo logo oficial quando ele for definido.
-const FAVICON =
-  "data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Cdefs%3E%3ClinearGradient id='g' x1='0' y1='0' x2='1' y2='1'%3E%3Cstop offset='0' stop-color='%230B1B33'/%3E%3Cstop offset='.55' stop-color='%230B1B33'/%3E%3Cstop offset='1' stop-color='%230F8F55'/%3E%3C/linearGradient%3E%3C/defs%3E%3Crect width='64' height='64' rx='14' fill='%230B1B33'/%3E%3Cpath d='M32 16 8 26l24 10 24-10-24-10Z' fill='%23fff'/%3E%3Cpath d='M18 32v10c0 3.9 6.3 7 14 7s14-3.1 14-7V32l-14 5.8L18 32Z' fill='%23fff' opacity='.72'/%3E%3C/svg%3E";
+// Endereço público do site (usado na imagem de prévia do WhatsApp, que precisa de URL completa).
+const SITE_URL = 'https://formatura-solidaria.formatura-solidaria.workers.dev';
 
 export const CSS = `
 :root {
-  /* Tema escuro: azul quase preto de fundo, texto claro, verde vivo como única cor de ação. */
-  --bg: #070F1C;
-  --surface: #0D1828;
-  --surface-2: #132238;
-  --fg: #EEF2F7;
-  --fg-2: #C4CDD9;
-  --muted: #8C98AA;
-  --line: #1A283C;
-  --line-2: #2C3E57;
-  --azul: #8AAEFF;
-  --azul-esc: #B3C9FF;
-  --azul-suave: #14254A;
-  --verde: #2BC77E;
-  --verde-esc: #52DA99;
-  --sobre-verde: #04150C;
-  --verde-suave: #0E2A20;
-  --verde-borda: #1F5C42;
+  /* Identidade Formatura Solidária, em tema escuro: fundo no azul-marinho da marca,
+     azul da marca nos botões de ação e lilás nos destaques. */
+  --bg: #01033E;
+  --surface: #070A52;
+  --surface-2: #0D1166;
+  --fg: #F2F3FF;
+  --fg-2: #C9CBF2;
+  --muted: #9598D0;
+  --line: #161B72;
+  --line-2: #2A3091;
+  --azul: #A9A7FF;
+  --azul-esc: #CBCAFF;
+  --azul-suave: #14186E;
+  /* "verde" é o nome histórico do token de destaque; hoje é o lilás da marca. */
+  --verde: #9C99FF;
+  --verde-esc: #BDBBFF;
+  --sobre-verde: #01033E;
+  --verde-suave: #151870;
+  --verde-borda: #3B3EA8;
+  --acao: #0033FF;
+  --acao-hover: #2B57FF;
   --erro: #FF8E80;
-  --erro-suave: #2D1517;
+  --erro-suave: #3A1530;
   --aviso: #F1C46D;
-  --aviso-suave: #2A2211;
-  --anel: #8AAEFF;
+  --aviso-suave: #2C2238;
+  --anel: #A9A7FF;
 
   --fonte: 'Manrope', system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif;
   --mono: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
@@ -69,7 +71,8 @@ a { color: var(--azul); text-underline-offset: 3px; }
   max-width: var(--largura); margin: 0 auto; padding: 18px 24px;
   display: flex; align-items: center; justify-content: space-between; gap: 16px;
 }
-.marca { color: inherit; text-decoration: none; display: block; line-height: 1.1; }
+.marca { color: inherit; text-decoration: none; display: block; line-height: 0; }
+.marca img { display: block; height: 44px; width: auto; }
 .marca strong { font-size: 17px; font-weight: 800; letter-spacing: -0.03em; }
 .marca strong span { color: var(--verde); }
 .marca small {
@@ -111,11 +114,11 @@ a { color: var(--azul); text-underline-offset: 3px; }
 .hero-veu {
   position: absolute; inset: 0;
   background:
-    linear-gradient(90deg, rgba(5,14,30,.62) 0%, rgba(5,14,30,.38) 55%, rgba(5,14,30,.12) 100%),
-    linear-gradient(180deg, rgba(7,15,28,.35) 0%, rgba(7,15,28,0) 30%, rgba(7,15,28,.6) 82%, #070F1C 100%);
+    linear-gradient(90deg, rgba(1,3,40,.66) 0%, rgba(1,3,40,.4) 55%, rgba(1,3,40,.12) 100%),
+    linear-gradient(180deg, rgba(1,3,62,.35) 0%, rgba(1,3,62,0) 30%, rgba(1,3,62,.6) 82%, #01033E 100%);
 }
 @media (max-width: 720px) {
-  .hero-veu { background: linear-gradient(180deg, rgba(5,14,30,.35) 0%, rgba(5,14,30,.45) 40%, rgba(7,15,28,.85) 88%, #070F1C 100%); }
+  .hero-veu { background: linear-gradient(180deg, rgba(1,3,40,.35) 0%, rgba(1,3,40,.5) 40%, rgba(1,3,62,.88) 88%, #01033E 100%); }
 }
 .hero-conteudo {
   position: relative; z-index: 2; width: 100%; max-width: var(--largura);
@@ -126,6 +129,9 @@ a { color: var(--azul); text-underline-offset: 3px; }
   font-size: clamp(46px, 11.5vw, 148px); font-weight: 800; line-height: .9;
   letter-spacing: -0.045em; text-transform: uppercase; margin: 0; color: #fff;
 }
+.hero-logo { margin: 0; line-height: 0; }
+.hero-logo img { display: block; width: min(620px, 100%); height: auto; }
+.topo-sobre .marca { visibility: hidden; }
 .hero-linhas { margin: 34px 0 0; font-size: clamp(16px, 1.7vw, 19px); font-weight: 500; max-width: 34ch; }
 .hero-linhas p { margin: 0 0 6px; color: rgba(255,255,255,.92); }
 .hero-acoes { display: flex; gap: 12px; flex-wrap: wrap; margin-top: 36px; }
@@ -201,13 +207,13 @@ a { color: var(--azul); text-underline-offset: 3px; }
 }
 .botao:hover { background: #FFFFFF; border-color: #FFFFFF; }
 .botao:active { transform: translateY(1px); }
-.botao-verde { background: var(--verde); border-color: var(--verde); color: var(--sobre-verde); }
-.botao-verde:hover { background: var(--verde-esc); border-color: var(--verde-esc); }
+.botao-verde { background: var(--acao); border-color: var(--acao); color: #FFFFFF; }
+.botao-verde:hover { background: var(--acao-hover); border-color: var(--acao-hover); }
 .botao-borda { background: transparent; color: var(--fg); border-color: var(--line-2); }
 .botao-borda:hover { background: var(--surface-2); border-color: var(--fg-2); }
 .botao-claro { background: transparent; color: #fff; border-color: rgba(255,255,255,.6); }
 .botao-claro:hover { background: rgba(255,255,255,.12); border-color: #fff; }
-.botao-branco { background: #fff; color: #070F1C; border-color: #fff; }
+.botao-branco { background: #fff; color: #01033E; border-color: #fff; }
 .botao-branco:hover { background: rgba(255,255,255,.88); border-color: rgba(255,255,255,.88); }
 .botao-perigo { background: transparent; color: var(--erro); border-color: #6B3330; }
 .botao-perigo:hover { background: var(--erro-suave); }
@@ -398,6 +404,7 @@ td a:hover { text-decoration: underline; }
   .topo-inner { padding: 16px; }
   .topo-nav { gap: 16px; }
   .so-largo { display: none; }
+  .marca img { height: 36px; }
   .so-curto { display: inline; }
   .hero-conteudo { padding: 120px 16px 56px; }
   .hero-acoes .botao { width: 100%; }
@@ -461,10 +468,10 @@ export const Layout: FC<{
   const descricao =
     props.descricao ??
     'Formatura gratuita para escolas públicas do Alto Tietê. O ingresso é 1 litro de leite por pessoa, entregue no dia da cerimônia.';
-  const titulo = `${props.titulo} · Formaturas Solidárias`;
+  const titulo = `${props.titulo} · Formatura Solidária`;
   // Título que aparece na prévia do link no WhatsApp.
   const tituloCompartilhado =
-    props.titulo === 'Início' ? 'Formaturas Solidárias · Alto Tietê' : titulo;
+    props.titulo === 'Início' ? 'Formatura Solidária · Alto Tietê' : titulo;
   return (
     <html lang="pt-BR">
       <head>
@@ -472,14 +479,19 @@ export const Layout: FC<{
         <meta name="viewport" content="width=device-width, initial-scale=1" />
         <title>{titulo}</title>
         <meta name="description" content={descricao} />
-        <meta name="theme-color" content="#070F1C" />
+        <meta name="theme-color" content="#01033E" />
         <meta property="og:type" content="website" />
-        <meta property="og:site_name" content="Formaturas Solidárias" />
+        <meta property="og:site_name" content="Formatura Solidária" />
         <meta property="og:title" content={tituloCompartilhado} />
         <meta property="og:description" content={descricao} />
         <meta property="og:locale" content="pt_BR" />
-        <meta name="twitter:card" content="summary" />
-        <link rel="icon" href={FAVICON} />
+        <meta property="og:image" content={`${SITE_URL}/marca/og.png`} />
+        <meta property="og:image:width" content="1200" />
+        <meta property="og:image:height" content="630" />
+        <meta property="og:image:alt" content="Logo da Formatura Solidária" />
+        <meta name="twitter:card" content="summary_large_image" />
+        <link rel="icon" type="image/svg+xml" href="/marca/simbolo-cor.svg" />
+        <link rel="apple-touch-icon" href="/marca/apple-touch-icon.png" />
         <link rel="preconnect" href="https://fonts.googleapis.com" />
         <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin="" />
         <link
@@ -492,11 +504,8 @@ export const Layout: FC<{
         <header class={props.topoSobre ? 'topo topo-sobre' : 'topo'}>
           <div class="topo-inner">
             {/* O logo oficial entra aqui quando for definido. */}
-            <a class="marca" href="/">
-              <strong>
-                Formaturas <span>Solidárias</span>
-              </strong>
-              <small>Alto Tietê</small>
+            <a class="marca" href="/" aria-label="Formatura Solidária — página inicial">
+              <img src="/marca/horizontal-branco.svg" alt="Formatura Solidária" width="104" height="44" />
             </a>
             <nav class="topo-nav">
               {props.usuario ? (
@@ -522,7 +531,7 @@ export const Layout: FC<{
         <footer class="rodape">
           <div class="rodape-inner">
             <div>
-              <b>Formaturas Solidárias</b> · Alto Tietê
+              <b>Formatura Solidária</b> · Alto Tietê
               <br />O ingresso é 1 litro de leite por pessoa, entregue no dia.
             </div>
             <div>

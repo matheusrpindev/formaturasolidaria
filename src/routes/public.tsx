@@ -63,10 +63,8 @@ publicRoutes.get('/', async (c) => {
             <br />
             {total > 0 ? `${total} escola${total === 1 ? '' : 's'}` : 'Próxima edição em breve'}
           </p>
-          <h1 class="hero-titulo">
-            Formaturas
-            <br />
-            Solidárias
+          <h1 class="hero-logo">
+            <img src="/marca/horizontal-branco.svg" alt="Formatura Solidária" width="620" height="264" />
           </h1>
           <div class="hero-linhas">
             <p>A formatura é gratuita.</p>
