@@ -184,7 +184,7 @@ adminRoutes.get('/admin/escolas/nova', (c) => {
               </div>
             </div>
             <label for="ne-prazo">Prazo de inscrição <span class="opcional">(opcional)</span></label>
-            <input id="ne-prazo" type="date" name="prazo_inscricao" />
+            <input id="ne-prazo" type="datetime-local" name="prazo_inscricao" />
             <label for="ne-grupo">Link do grupo de WhatsApp da formatura <span class="opcional">(opcional)</span></label>
             <input id="ne-grupo" type="url" name="link_grupo_whatsapp" placeholder="https://chat.whatsapp.com/..." />
             <div class="linha-acoes">
@@ -205,7 +205,8 @@ adminRoutes.post('/admin/escolas/nova', async (c) => {
   const existe = await c.env.DB.prepare('SELECT 1 FROM escolas WHERE slug = ?').bind(slug).first();
   if (existe) slug = `${slug}-${Math.floor(Math.random() * 900 + 100)}`;
   const capacidade = parseInt(String(corpo['capacidade'] ?? ''), 10);
-  const prazo = String(corpo['prazo_inscricao'] ?? '').trim() || null;
+  const prazoBruto = String(corpo['prazo_inscricao'] ?? '').trim();
+  const prazo = /^\d{4}-\d{2}-\d{2}(T\d{2}:\d{2})?$/.test(prazoBruto) ? prazoBruto : null;
   const grupo = String(corpo['link_grupo_whatsapp'] ?? '').trim() || null;
   const dataCer = /^\d{4}-\d{2}-\d{2}$/.test(String(corpo['data_cerimonia'] ?? '')) ? String(corpo['data_cerimonia']) : null;
   const horaCer = /^\d{2}:\d{2}$/.test(String(corpo['hora_cerimonia'] ?? '')) ? String(corpo['hora_cerimonia']) : null;
@@ -273,7 +274,7 @@ async function paginaEscola(c: any, escolaId: number, aviso?: { ok?: string; err
               </div>
             </div>
             <label for="ee-prazo">Prazo de inscrição</label>
-            <input id="ee-prazo" type="date" name="prazo_inscricao" value={escola.prazo_inscricao ?? ''} />
+            <input id="ee-prazo" type="datetime-local" name="prazo_inscricao" value={escola.prazo_inscricao ? (escola.prazo_inscricao.length > 10 ? escola.prazo_inscricao.slice(0, 16) : `${escola.prazo_inscricao}T23:59`) : ''} />
             <label for="ee-grupo">Link do grupo de WhatsApp</label>
             <input id="ee-grupo" type="url" name="link_grupo_whatsapp" value={escola.link_grupo_whatsapp ?? ''} />
             <label for="ee-status">Status</label>
@@ -365,7 +366,8 @@ adminRoutes.post('/admin/escolas/:id', async (c) => {
   const nome = String(corpo['nome'] ?? '').trim().slice(0, 120);
   if (nome.length < 3) return paginaEscola(c, id, { erro: 'Nome muito curto.' });
   const capacidade = parseInt(String(corpo['capacidade'] ?? ''), 10);
-  const prazo = String(corpo['prazo_inscricao'] ?? '').trim() || null;
+  const prazoBruto = String(corpo['prazo_inscricao'] ?? '').trim();
+  const prazo = /^\d{4}-\d{2}-\d{2}(T\d{2}:\d{2})?$/.test(prazoBruto) ? prazoBruto : null;
   const grupo = String(corpo['link_grupo_whatsapp'] ?? '').trim() || null;
   const dataCer = /^\d{4}-\d{2}-\d{2}$/.test(String(corpo['data_cerimonia'] ?? '')) ? String(corpo['data_cerimonia']) : null;
   const horaCer = /^\d{2}:\d{2}$/.test(String(corpo['hora_cerimonia'] ?? '')) ? String(corpo['hora_cerimonia']) : null;

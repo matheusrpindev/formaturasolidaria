@@ -19,6 +19,7 @@ import {
   gerarCodigo,
   lerConfig,
   normalizar,
+  formatarPrazo,
   prazoEncerrado,
   registrarAuditoria,
 } from '../db';
@@ -142,7 +143,7 @@ publicRoutes.get('/', async (c) => {
                         Formatura {formatarCerimonia(e)}
                       </span>
                     )}
-                    {e.prazo_inscricao ? ` · inscrições até ${formatarData(e.prazo_inscricao)}` : ''}
+                    {e.prazo_inscricao ? ` · inscrições até ${formatarPrazo(e.prazo_inscricao)}` : ''}
                   </div>
                 </div>
                 <div class="seta">
@@ -213,7 +214,7 @@ publicRoutes.get('/e/:slug', async (c) => {
         lead={[
           escola.data_cerimonia ? `Formatura ${formatarCerimonia(escola, true)}.` : '',
           escola.prazo_inscricao && !encerrado
-            ? `Inscrições até ${formatarData(escola.prazo_inscricao)} · busque o seu nome na lista de formandos.`
+            ? `Inscrições até ${formatarPrazo(escola.prazo_inscricao)} · busque o seu nome na lista de formandos.`
             : 'Busque o seu nome na lista de formandos para confirmar a sua inscrição.',
         ].filter(Boolean).join(' ')}
       />
@@ -226,7 +227,7 @@ publicRoutes.get('/e/:slug', async (c) => {
             </Msg>
           ) : encerrado ? (
             <Msg tipo="aviso">
-              As inscrições desta escola foram encerradas em {formatarData(escola.prazo_inscricao)}. Fale com a
+              As inscrições desta escola foram encerradas em {formatarPrazo(escola.prazo_inscricao)}. Fale com a
               comissão de formatura da sua escola.
             </Msg>
           ) : (

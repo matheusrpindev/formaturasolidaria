@@ -268,8 +268,27 @@ export function dataHoraBrasilia(iso: string | null | undefined): string {
   return `${p(b.getUTCDate())}/${p(b.getUTCMonth() + 1)}/${b.getUTCFullYear()} ${p(b.getUTCHours())}:${p(b.getUTCMinutes())}`;
 }
 
+/** Agora no horário de Brasília (UTC-3, sem horário de verão), no formato 'AAAA-MM-DDTHH:MM'. */
+export function agoraBrasilia(): string {
+  return new Date(Date.now() - 3 * 60 * 60 * 1000).toISOString().slice(0, 16);
+}
+
+/**
+ * Prazo de inscrição, em horário de Brasília. Aceita só a data ('2026-12-09': vale o
+ * dia inteiro) ou data e hora ('2026-12-09T14:00': fecha nesse horário).
+ */
 export function prazoEncerrado(escola: Escola): boolean {
-  if (!escola.prazo_inscricao) return false;
-  const hoje = new Date().toISOString().slice(0, 10);
-  return hoje > escola.prazo_inscricao;
+  const p = (escola.prazo_inscricao ?? '').trim().replace(' ', 'T');
+  if (!p) return false;
+  const agora = agoraBrasilia();
+  if (p.length > 10) return agora >= p.slice(0, 16);
+  return agora.slice(0, 10) > p;
+}
+
+/** '2026-12-09T14:00' -> '09/12/2026 às 14h'; '2026-12-09' -> '09/12/2026'. */
+export function formatarPrazo(p: string | null | undefined): string {
+  if (!p) return '';
+  const data = formatarData(p);
+  const hora = /T(\d{2}:\d{2})/.exec(p.replace(' ', 'T'));
+  return hora ? `${data} às ${formatarHora(hora[1])}` : data;
 }
