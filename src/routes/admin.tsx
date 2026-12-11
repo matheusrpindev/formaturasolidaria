@@ -277,6 +277,8 @@ async function paginaEscola(c: any, escolaId: number, aviso?: { ok?: string; err
             <input id="ee-prazo" type="datetime-local" name="prazo_inscricao" value={escola.prazo_inscricao ? (escola.prazo_inscricao.length > 10 ? escola.prazo_inscricao.slice(0, 16) : `${escola.prazo_inscricao}T23:59`) : ''} />
             <label for="ee-grupo">Link do grupo de WhatsApp</label>
             <input id="ee-grupo" type="url" name="link_grupo_whatsapp" value={escola.link_grupo_whatsapp ?? ''} />
+            <label for="ee-sub">Descrição ao lado da data <span class="opcional">(ex.: Ensino Fundamental)</span></label>
+            <input id="ee-sub" type="text" name="subtitulo" maxlength={60} value={escola.subtitulo ?? ''} />
             <label for="ee-status">Status</label>
             <select id="ee-status" name="status">
               <option value="ativa" selected={escola.status === 'ativa'}>ativa</option>
@@ -373,8 +375,8 @@ adminRoutes.post('/admin/escolas/:id', async (c) => {
   const horaCer = /^\d{2}:\d{2}$/.test(String(corpo['hora_cerimonia'] ?? '')) ? String(corpo['hora_cerimonia']) : null;
   const status = String(corpo['status'] ?? 'ativa') === 'encerrada' ? 'encerrada' : 'ativa';
   await c.env.DB.prepare(
-    'UPDATE escolas SET nome = ?, capacidade = ?, prazo_inscricao = ?, link_grupo_whatsapp = ?, status = ?, data_cerimonia = ?, hora_cerimonia = ? WHERE id = ?'
-  ).bind(nome, isNaN(capacidade) ? null : capacidade, prazo, grupo, status, dataCer, horaCer, id).run();
+    'UPDATE escolas SET nome = ?, capacidade = ?, prazo_inscricao = ?, link_grupo_whatsapp = ?, status = ?, data_cerimonia = ?, hora_cerimonia = ?, subtitulo = ? WHERE id = ?'
+  ).bind(nome, isNaN(capacidade) ? null : capacidade, prazo, grupo, status, dataCer, horaCer, String(corpo['subtitulo'] ?? '').trim().slice(0, 60) || null, id).run();
   await registrarAuditoria(c.env.DB, { usuario_id: c.get('usuario')!.id, acao: 'editou_escola', escola_id: id });
   // Se o limite aumentou, a fila de espera pode ser atendida.
   const liberadas = await promoverFila(c.env.DB, id);

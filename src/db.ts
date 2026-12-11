@@ -10,7 +10,20 @@ export type Escola = {
   status: string;
   data_cerimonia: string | null;
   hora_cerimonia: string | null;
+  subtitulo: string | null;
 };
+
+const PALAVRAS_VAZIAS = new Set(['de', 'da', 'do', 'das', 'dos', 'e']);
+
+/**
+ * Condição de busca por nome: cada palavra digitada precisa aparecer no nome,
+ * em qualquer ordem ("maria silva" acha "Maria Eduarda da Silva").
+ */
+export function condicaoBusca(q: string): { sql: string; binds: string[] } | null {
+  const palavras = normalizar(q).split(' ').filter((w) => w.length >= 2 && !PALAVRAS_VAZIAS.has(w)).slice(0, 6);
+  if (palavras.length === 0) return null;
+  return { sql: palavras.map(() => 'nome_busca LIKE ?').join(' AND '), binds: palavras.map((w) => `%${w}%`) };
+}
 
 const DIAS = ['domingo', 'segunda', 'terça', 'quarta', 'quinta', 'sexta', 'sábado'];
 

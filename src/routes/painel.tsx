@@ -8,6 +8,7 @@ import {
   type Escola,
   SQL_SALDO,
   acompanhantesDoAluno,
+  condicaoBusca,
   dataHoraBrasilia,
   promoverFila,
   formatarCerimonia,
@@ -61,7 +62,9 @@ function horaBrasilia(): string {
 }
 
 // ---------- Dashboard da escola (comissão edita, direção só lê) ----------
-async function renderDashboard(c: any, escolaId: number, somenteLeitura: boolean, avisos?: { ok?: string; erro?: string }) {
+type Aba = { id: number; rotulo: string };
+
+async function renderDashboard(c: any, escolaId: number, somenteLeitura: boolean, avisos?: { ok?: string; erro?: string }, abas?: Aba[]) {
   const u = c.get('usuario') as SessUser;
   const escola = await c.env.DB.prepare('SELECT * FROM escolas WHERE id = ?').bind(escolaId).first<Escola>();
   if (!escola) return c.notFound();
@@ -74,9 +77,10 @@ async function renderDashboard(c: any, escolaId: number, somenteLeitura: boolean
   const binds: unknown[] = [escola.id];
   if (filtro === 'inscritos') sql += ' AND inscrito_em IS NOT NULL';
   if (filtro === 'nao') sql += ' AND inscrito_em IS NULL';
-  if (q) {
-    sql += ' AND nome_busca LIKE ?';
-    binds.push(`%${normalizar(q)}%`);
+  const cond = q ? condicaoBusca(q) : null;
+  if (cond) {
+    sql += ` AND ${cond.sql}`;
+    binds.push(...cond.binds);
   }
   sql += ' ORDER BY nome LIMIT 500';
   const alunos = (await c.env.DB.prepare(sql).bind(...binds).all<Aluno>()).results;
@@ -87,7 +91,7 @@ async function renderDashboard(c: any, escolaId: number, somenteLeitura: boolean
   ).results;
 
   const linkFiltro = (f: string, rotulo: string) => (
-    <a href={`?f=${f}${q ? `&q=${encodeURIComponent(q)}` : ''}`} class={filtro === f ? 'ativo' : ''}>
+    <a href={`?${abas ? `escola=${escola.id}&` : ''}f=${f}${q ? `&q=${encodeURIComponent(q)}` : ''}`} class={filtro === f ? 'ativo' : ''}>
       {rotulo}
     </a>
   );
@@ -108,6 +112,15 @@ async function renderDashboard(c: any, escolaId: number, somenteLeitura: boolean
         </p>
       </FaixaPagina>
       <main class="wrap">
+        {abas && abas.length > 1 && (
+          <div class="filtros abas-formatura">
+            {abas.map((a) => (
+              <a href={`?escola=${a.id}`} class={a.id === escola.id ? 'ativo' : ''}>
+                {a.rotulo}
+              </a>
+            ))}
+          </div>
+        )}
         {avisos?.ok && <Msg tipo="ok">{avisos.ok}</Msg>}
         {avisos?.erro && <Msg tipo="erro">{avisos.erro}</Msg>}
 
@@ -177,6 +190,7 @@ async function renderDashboard(c: any, escolaId: number, somenteLeitura: boolean
           </div>
           <form class="busca-form" method="get">
             <input type="hidden" name="f" value={filtro} />
+            {abas && <input type="hidden" name="escola" value={String(escola.id)} />}
             <div class="busca-caixa">
               <IconeBusca />
               <input type="text" name="q" value={q} placeholder="Buscar aluno pelo nome" />
@@ -285,6 +299,28 @@ painelRoutes.get('/painel', async (c) => {
   if (u instanceof Response) return u;
   if (u.papel === 'admin') return c.redirect('/admin');
   if (!u.escola_id) return c.text('Sua conta não está vinculada a uma escola. Fale com a administração.', 403);
+  // Direção pode acompanhar mais de uma formatura (ex.: os dois dias do Homero).
+  if (u.papel === 'direcao') {
+    const extras = (
+      await c.env.DB.prepare('SELECT escola_id FROM usuario_escolas WHERE usuario_id = ?').bind(u.id).all<{ escola_id: number }>()
+    ).results.map((r) => r.escola_id);
+    const ids = [u.escola_id, ...extras.filter((id) => id !== u.escola_id)];
+    if (ids.length > 1) {
+      const rows = (
+        await c.env.DB.prepare(
+          `SELECT id, data_cerimonia, subtitulo, nome FROM escolas WHERE id IN (${ids.map(() => '?').join(',')}) AND status != 'encerrada'
+           ORDER BY data_cerimonia IS NULL, data_cerimonia`
+        ).bind(...ids).all<{ id: number; data_cerimonia: string | null; subtitulo: string | null; nome: string }>()
+      ).results;
+      const abas = rows.map((r) => ({
+        id: r.id,
+        rotulo: r.data_cerimonia ? `${formatarData(r.data_cerimonia).slice(0, 5)}${r.subtitulo ? ` · ${r.subtitulo}` : ''}` : r.nome,
+      }));
+      const pedida = parseInt(c.req.query('escola') ?? '', 10);
+      const escolhida = abas.some((a) => a.id === pedida) ? pedida : (abas[0]?.id ?? u.escola_id);
+      return renderDashboard(c, escolhida, true, undefined, abas);
+    }
+  }
   return renderDashboard(c, u.escola_id, u.papel === 'direcao');
 });
 

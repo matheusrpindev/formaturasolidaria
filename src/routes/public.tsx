@@ -9,6 +9,7 @@ import {
   SQL_SALDO_LIVRE,
   VAGAS_POR_ALUNO,
   acompanhantesDoAluno,
+  condicaoBusca,
   promoverFila,
   formatarCerimonia,
   formatarData,
@@ -34,11 +35,18 @@ const IconeWhats = () => (
   </svg>
 );
 
+/** 'A|B|C' -> 'A, B e C', em ordem de série (9º antes de 12º e de 3º do médio). */
+function listaTurmas(t: string): string {
+  const ts = t.split('|').filter(Boolean).sort((a, b) => a.localeCompare(b, 'pt-BR', { numeric: true }));
+  return ts.length > 1 ? `${ts.slice(0, -1).join(', ')} e ${ts[ts.length - 1]}` : ts[0] ?? '';
+}
+
 // ---------- Página inicial ----------
 publicRoutes.get('/', async (c) => {
   const escolas = await c.env.DB.prepare(
-    "SELECT * FROM escolas WHERE status = 'ativa' ORDER BY data_cerimonia IS NULL, data_cerimonia, nome"
-  ).all<Escola>();
+    `SELECT e.*, (SELECT GROUP_CONCAT(turma, '|') FROM (SELECT DISTINCT turma FROM alunos WHERE escola_id = e.id AND turma IS NOT NULL ORDER BY turma)) AS turmas
+     FROM escolas e WHERE e.status = 'ativa' ORDER BY e.data_cerimonia IS NULL, e.data_cerimonia, e.nome`
+  ).all<Escola & { turmas: string | null }>();
   const total = escolas.results.length;
 
   return c.html(
@@ -136,7 +144,13 @@ publicRoutes.get('/', async (c) => {
                   ) : null;
                 })()}
                 <div class="escola-info">
-                  <h3>{e.nome}</h3>
+                  <h3>
+                    {e.nome}
+                    {e.subtitulo && <span class="segmento">{e.subtitulo}</span>}
+                  </h3>
+                  {e.turmas && (
+                    <div class="turmas-dia">Turmas: {listaTurmas(e.turmas)}</div>
+                  )}
                   <div class="meta">
                     {e.data_cerimonia && (
                       <span class="data-cerimonia">
@@ -185,13 +199,25 @@ publicRoutes.get('/e/:slug', async (c) => {
 
   const q = (c.req.query('q') ?? '').trim();
   let resultados: Aluno[] = [];
-  if (q.length >= 3) {
+  // Se não achar aqui, procura nas outras formaturas da mesma escola (ex.: o outro dia do Homero).
+  let outroDia: { nome: string; turma: string | null; slug: string; data_cerimonia: string | null; subtitulo: string | null }[] = [];
+  const cond = q.length >= 3 ? condicaoBusca(q) : null;
+  if (cond) {
     const r = await c.env.DB.prepare(
-      'SELECT * FROM alunos WHERE escola_id = ? AND nome_busca LIKE ? ORDER BY nome LIMIT 25'
+      `SELECT * FROM alunos WHERE escola_id = ? AND ${cond.sql} ORDER BY nome LIMIT 25`
     )
-      .bind(escola.id, `%${normalizar(q)}%`)
+      .bind(escola.id, ...cond.binds)
       .all<Aluno>();
     resultados = r.results;
+    if (resultados.length === 0) {
+      outroDia = (
+        await c.env.DB.prepare(
+          `SELECT a.nome, a.turma, e.slug, e.data_cerimonia, e.subtitulo FROM alunos a JOIN escolas e ON e.id = a.escola_id
+           WHERE e.status = 'ativa' AND e.id != ? AND e.nome = ? AND ${cond.sql.replace(/nome_busca/g, 'a.nome_busca')}
+           ORDER BY a.nome LIMIT 10`
+        ).bind(escola.id, escola.nome, ...cond.binds).all<any>()
+      ).results;
+    }
   }
   const encerrado = prazoEncerrado(escola);
   const temLista = !!(await c.env.DB.prepare('SELECT 1 FROM alunos WHERE escola_id = ? LIMIT 1').bind(escola.id).first());
@@ -207,7 +233,7 @@ publicRoutes.get('/e/:slug', async (c) => {
         voltar={{ href: '/', texto: 'Todas as escolas' }}
         kicker={
           escola.data_cerimonia
-            ? `Formatura de ${formatarData(escola.data_cerimonia).slice(0, 5)} · Edição ${escola.edicao}`
+            ? `Formatura de ${formatarData(escola.data_cerimonia).slice(0, 5)} · ${escola.subtitulo ?? `Edição ${escola.edicao}`}`
             : `Formatura Solidária · Edição ${escola.edicao}`
         }
         titulo={escola.nome}
@@ -263,11 +289,39 @@ publicRoutes.get('/e/:slug', async (c) => {
         {q.length >= 3 && !encerrado && temLista && (
           <div class="cartao">
             <h2>
-              {resultados.length === 0
+              {resultados.length === 0 && outroDia.length > 0
+                ? 'Seu nome está em outro dia'
+                : resultados.length === 0
                 ? 'Nenhum nome encontrado'
                 : `${resultados.length} resultado${resultados.length === 1 ? '' : 's'} para "${q}"`}
             </h2>
-            {resultados.length === 0 ? (
+            {resultados.length === 0 && outroDia.length > 0 ? (
+              <div class="outro-dia">
+                <Msg tipo="aviso">
+                  Este nome não está na formatura deste dia, mas encontramos na formatura de{' '}
+                  <b>
+                    {formatarData(outroDia[0].data_cerimonia).slice(0, 5)}
+                    {outroDia[0].subtitulo ? ` (${outroDia[0].subtitulo})` : ''}
+                  </b>
+                  :
+                </Msg>
+                <div class="lista">
+                  {outroDia.map((a) => (
+                    <div class="resultado">
+                      <div>
+                        <div class="nome">{a.nome}</div>
+                        <div class="turma">
+                          {a.turma ?? 'Turma não informada'} · formatura de {formatarData(a.data_cerimonia).slice(0, 5)}
+                        </div>
+                      </div>
+                      <a class="botao botao-verde botao-min" href={`/e/${a.slug}?q=${encodeURIComponent(q)}`}>
+                        Ir para o dia certo
+                      </a>
+                    </div>
+                  ))}
+                </div>
+              </div>
+            ) : resultados.length === 0 ? (
               <Msg tipo="aviso">
                 Não achamos "{q}" na lista desta escola. Tente outra parte do nome. Se você é
                 formando e não aparece, procure a comissão de formatura da escola.
@@ -400,7 +454,7 @@ const FormInscricao = (p: { escola: Escola; aluno: Aluno; erros?: string[]; valo
       <FaixaPagina
         estreito
         voltar={{ href: `/e/${p.escola.slug}`, texto: 'Não sou eu, voltar' }}
-        kicker={p.escola.data_cerimonia ? `${p.escola.nome} · ${formatarData(p.escola.data_cerimonia).slice(0, 5)}` : p.escola.nome}
+        kicker={p.escola.data_cerimonia ? `${p.escola.nome} · ${formatarData(p.escola.data_cerimonia).slice(0, 5)}${p.escola.subtitulo ? ` · ${p.escola.subtitulo}` : ''}` : p.escola.nome}
         titulo={p.aluno.nome}
         lead={`${p.aluno.turma ?? 'Turma não informada'} · falta pouco para confirmar a sua vaga.`}
       />
