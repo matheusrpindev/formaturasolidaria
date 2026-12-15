@@ -409,6 +409,20 @@ const JS_FICHAS = `
 
 const hoje = () => new Date().toISOString().slice(0, 10);
 
+/** Lê e valida os dados de uma pessoa do formulário (formando ou acompanhante). */
+function lerPessoa(v: Valores, erros: string[], prefixo: string, rotulo: string, comNome: boolean, enderecoFormando?: string) {
+  const nome = (v[`${prefixo}_nome`] ?? '').replace(/\s+/g, ' ').slice(0, 120);
+  const nascimento = v[`${prefixo}_nascimento`] ?? '';
+  const telefone = limparTelefone(v[`${prefixo}_telefone`] ?? '');
+  const mesmo = v[`${prefixo}_mesmo`] === '1' && enderecoFormando !== undefined;
+  const endereco = mesmo ? enderecoFormando! : (v[`${prefixo}_endereco`] ?? '').replace(/\s+/g, ' ').slice(0, 200);
+  if (comNome && nome.length < 3) erros.push(`${rotulo}: informe o nome completo.`);
+  if (!nascimentoValido(nascimento)) erros.push(`${rotulo}: informe uma data de nascimento válida.`);
+  if (!telefone) erros.push(`${rotulo}: informe o telefone com DDD, por exemplo (11) 91234-5678.`);
+  if (endereco.length < 5) erros.push(`${rotulo}: informe o endereço (rua, número e bairro).`);
+  return { nome, nascimento, telefone: telefone ?? '', endereco };
+}
+
 const CamposPessoa = (p: { prefixo: string; v: Valores; comNome?: boolean; mesmoEndereco?: boolean }) => {
   const id = (c: string) => `${p.prefixo}_${c}`;
   return (
@@ -582,18 +596,8 @@ publicRoutes.post('/e/:slug/inscrever/:id', async (c) => {
   for (const [k, val] of Object.entries(corpo)) if (typeof val === 'string') v[k] = val.trim();
 
   const erros: string[] = [];
-  const pessoa = (prefixo: string, rotulo: string, comNome: boolean, enderecoFormando?: string) => {
-    const nome = (v[`${prefixo}_nome`] ?? '').replace(/\s+/g, ' ').slice(0, 120);
-    const nascimento = v[`${prefixo}_nascimento`] ?? '';
-    const telefone = limparTelefone(v[`${prefixo}_telefone`] ?? '');
-    const mesmo = v[`${prefixo}_mesmo`] === '1' && enderecoFormando !== undefined;
-    const endereco = mesmo ? enderecoFormando! : (v[`${prefixo}_endereco`] ?? '').replace(/\s+/g, ' ').slice(0, 200);
-    if (comNome && nome.length < 3) erros.push(`${rotulo}: informe o nome completo.`);
-    if (!nascimentoValido(nascimento)) erros.push(`${rotulo}: informe uma data de nascimento válida.`);
-    if (!telefone) erros.push(`${rotulo}: informe o telefone com DDD, por exemplo (11) 91234-5678.`);
-    if (endereco.length < 5) erros.push(`${rotulo}: informe o endereço (rua, número e bairro).`);
-    return { nome, nascimento, telefone: telefone ?? '', endereco };
-  };
+  const pessoa = (prefixo: string, rotulo: string, comNome: boolean, enderecoFormando?: string) =>
+    lerPessoa(v, erros, prefixo, rotulo, comNome, enderecoFormando);
 
   const formando = pessoa('aluno', 'Seus dados', false);
   const escolha = v['qtd_acompanhantes'] ?? '';
@@ -751,6 +755,20 @@ publicRoutes.get('/c/:codigo', async (c) => {
               <dd class="codigo">{aluno.codigo}</dd>
             </dl>
 
+            {semFicha > 0 && (
+              <div class="msg msg-aviso nao-imprime">
+                <b>
+                  Falta{semFicha === 1 ? '' : 'm'} a{semFicha === 1 ? '' : 's'} ficha{semFicha === 1 ? '' : 's'} de {semFicha} convidado{semFicha === 1 ? '' : 's'}.
+                </b>{' '}
+                Preencha nome, nascimento, telefone e endereço de cada um.
+                <div class="linha-acoes" style="margin-top:12px">
+                  <a class="botao botao-verde botao-largo-mobile" href={`/c/${aluno.codigo}/fichas`}>
+                    Preencher ficha{semFicha === 1 ? '' : 's'}
+                  </a>
+                </div>
+              </div>
+            )}
+
             <div class="linha-acoes nao-imprime">
               {escola.link_grupo_whatsapp && (
                 <a class="botao botao-verde botao-largo-mobile" href={escola.link_grupo_whatsapp}>
@@ -776,4 +794,114 @@ publicRoutes.get('/c/:codigo', async (c) => {
       </main>
     </Layout>
   );
+});
+
+// ---------- Fichas que faltam (convidados liberados depois da inscrição) ----------
+/** Posições de acompanhante confirmadas que ainda não têm ficha. */
+async function fichasFaltando(db: D1Database, aluno: Aluno): Promise<number[]> {
+  const total = aluno.qtd_acompanhantes + aluno.qtd_extras;
+  const tem = new Set((await acompanhantesDoAluno(db, aluno.id)).map((f) => f.ordem));
+  return Array.from({ length: total }, (_, k) => k + 1).filter((o) => !tem.has(o));
+}
+
+const FormFichas = (p: { aluno: Aluno; escola: Escola; faltam: number[]; erros?: string[]; valores?: Valores; usuario: SessUser | null }) => {
+  const v = p.valores ?? {};
+  const n = p.faltam.length;
+  return (
+    <Layout titulo="Fichas dos convidados" usuario={p.usuario}>
+      <FaixaPagina
+        estreito
+        voltar={{ href: `/c/${p.aluno.codigo}`, texto: 'Voltar para o ingresso' }}
+        kicker={p.escola.nome}
+        titulo={p.aluno.nome}
+        lead={`Preencha ${n === 1 ? 'a ficha do convidado que falta' : `as fichas dos ${n} convidados que faltam`}.`}
+      />
+      <main class="wrap wrap-estreito">
+        <div class="cartao cartao-destaque puxa-cima">
+          {p.erros && p.erros.length > 0 && (
+            <Msg tipo="erro">
+              Confira estes campos:
+              <ul class="lista-erros">
+                {p.erros.map((e) => (
+                  <li>{e}</li>
+                ))}
+              </ul>
+            </Msg>
+          )}
+          <form method="post" action={`/c/${p.aluno.codigo}/fichas`}>
+            {p.faltam.map((o) => (
+              <fieldset class="ficha">
+                <legend>Acompanhante {o}</legend>
+                <CamposPessoa prefixo={`acomp${o}`} v={v} comNome mesmoEndereco={!!p.aluno.endereco} />
+              </fieldset>
+            ))}
+            <label class="concordo">
+              <input type="checkbox" name="confirmo" value="1" required />
+              <span>
+                Confirmo que os dados acima estão corretos e que cada pessoa leva 1 litro de leite no dia da formatura.
+              </span>
+            </label>
+            <div class="linha-acoes">
+              <button class="botao botao-verde botao-largo" type="submit">
+                Salvar ficha{n === 1 ? '' : 's'}
+              </button>
+            </div>
+          </form>
+        </div>
+      </main>
+      <script dangerouslySetInnerHTML={{ __html: JS_FICHAS }} />
+    </Layout>
+  );
+};
+
+async function carregarPorCodigo(c: any): Promise<{ aluno: Aluno; escola: Escola } | null> {
+  const aluno = await c.env.DB.prepare('SELECT * FROM alunos WHERE codigo = ?').bind(c.req.param('codigo')).first<Aluno>();
+  if (!aluno || !aluno.inscrito_em) return null;
+  const escola = await c.env.DB.prepare('SELECT * FROM escolas WHERE id = ?').bind(aluno.escola_id).first<Escola>();
+  if (!escola) return null;
+  return { aluno, escola };
+}
+
+publicRoutes.get('/c/:codigo/fichas', async (c) => {
+  const dados = await carregarPorCodigo(c);
+  if (!dados) return c.notFound();
+  const faltam = await fichasFaltando(c.env.DB, dados.aluno);
+  if (faltam.length === 0) return c.redirect(`/c/${dados.aluno.codigo}`);
+  return c.html(<FormFichas {...dados} faltam={faltam} usuario={c.get('usuario')} />);
+});
+
+publicRoutes.post('/c/:codigo/fichas', async (c) => {
+  const dados = await carregarPorCodigo(c);
+  if (!dados) return c.notFound();
+  const { aluno, escola } = dados;
+  const faltam = await fichasFaltando(c.env.DB, aluno);
+  if (faltam.length === 0) return c.redirect(`/c/${aluno.codigo}`);
+
+  const corpo = await c.req.parseBody();
+  const v: Valores = {};
+  for (const [k, val] of Object.entries(corpo)) if (typeof val === 'string') v[k] = val.trim();
+  const erros: string[] = [];
+  const fichas = faltam.map((o) => ({ ordem: o, ...lerPessoa(v, erros, `acomp${o}`, `Acompanhante ${o}`, true, aluno.endereco ?? undefined) }));
+  if (erros.length > 0) {
+    return c.html(<FormFichas aluno={aluno} escola={escola} faltam={faltam} erros={erros} valores={v} usuario={c.get('usuario')} />);
+  }
+  const db = c.env.DB;
+  // Só grava em posição ainda vazia e dentro do que está liberado para o aluno.
+  await db.batch(
+    fichas.map((f) =>
+      db.prepare(
+        `INSERT INTO acompanhantes (aluno_id, ordem, nome, endereco, data_nascimento, telefone, situacao)
+         SELECT id, ?, ?, ?, ?, ?, 'confirmado' FROM alunos
+         WHERE id = ? AND codigo = ? AND ? <= qtd_acompanhantes + qtd_extras
+           AND NOT EXISTS (SELECT 1 FROM acompanhantes WHERE aluno_id = ? AND ordem = ?)`
+      ).bind(f.ordem, f.nome, f.endereco, f.nascimento, f.telefone, aluno.id, aluno.codigo, f.ordem, aluno.id, f.ordem)
+    )
+  );
+  await registrarAuditoria(db, {
+    acao: 'fichas_completadas',
+    aluno_id: aluno.id,
+    escola_id: escola.id,
+    detalhe: `${fichas.length} ficha(s) preenchida(s) pelo ingresso`,
+  });
+  return c.redirect(`/c/${aluno.codigo}`);
 });
