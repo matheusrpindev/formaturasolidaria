@@ -6,6 +6,7 @@ import { registrarAuditoria } from './db';
 import { publicRoutes } from './routes/public';
 import { painelRoutes } from './routes/painel';
 import { adminRoutes } from './routes/admin';
+import { consultaRoutes } from './routes/consulta';
 
 type Ctx = { Bindings: Env; Variables: { usuario: SessUser | null } };
 
@@ -114,6 +115,7 @@ app.post('/sair', (c) => {
 // ---------- Rotas ----------
 app.route('/', painelRoutes);
 app.route('/', adminRoutes);
+app.route('/', consultaRoutes);
 app.route('/', publicRoutes);
 
 app.notFound((c) =>
