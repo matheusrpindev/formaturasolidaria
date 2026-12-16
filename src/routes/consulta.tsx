@@ -47,6 +47,10 @@ dd a { color:var(--azul); font-weight:700; text-decoration:none; }
 .acomp { margin:0; padding-left:18px; }
 .vazio { text-align:center; color:var(--cinza); padding:30px 0; font-weight:600; }
 .espera { color:#9A6B00; font-weight:700; }
+.turma { display:flex; justify-content:space-between; align-items:baseline; background:var(--marinho); color:#fff; border-radius:10px; padding:8px 14px; margin:18px 0 10px; font-weight:800; font-size:16px; }
+.turma span { font-size:11px; color:var(--lilas); letter-spacing:.06em; text-transform:uppercase; }
+.num { display:inline-block; min-width:34px; text-align:center; background:var(--lilas-claro); color:var(--azul); border-radius:8px; padding:2px 6px; font-weight:800; font-variant-numeric:tabular-nums; margin-right:8px; vertical-align:1px; font-size:15px; }
+.num.novo { color:#9A6B00; background:#FFF4D6; font-size:11px; letter-spacing:.04em; text-transform:uppercase; }
 `;
 
 const JS = `
@@ -63,6 +67,9 @@ const JS = `
       var t = c.getAttribute('data-busca');
       var ok = termos.every(function (p) { return t.indexOf(p) >= 0; });
       c.hidden = !ok; if (ok) n++;
+    });
+    document.querySelectorAll('section[data-turma]').forEach(function (g) {
+      g.hidden = !g.querySelector('.card:not([hidden])');
     });
     conta.textContent = termos.length ? n + ' de ' + cards.length + ' inscritos' : cards.length + ' inscritos';
     vazio.hidden = n > 0;
@@ -106,6 +113,33 @@ consultaRoutes.get('/consulta/:token', async (c) => {
     if (!porAluno.has(a.aluno_id)) porAluno.set(a.aluno_id, []);
     porAluno.get(a.aluno_id)!.push(a);
   }
+  // Numeração de referência congelada (a mesma do PDF impresso): 'consulta_ref:<escola_id>' -> {aluno_id: '01'}.
+  const refs = new Map<number, string>();
+  for (const id of ids) {
+    try {
+      const m = JSON.parse((await lerConfig(db, `consulta_ref:${id}`)) || '{}') as Record<string, string>;
+      for (const [k, v] of Object.entries(m)) refs.set(Number(k), v);
+    } catch {
+      /* sem numeração para esta escola */
+    }
+  }
+  const ordemTurma = (t: string | null) => t ?? 'zzz';
+  const grupos = new Map<string, Linha[]>();
+  for (const a of [...alunos].sort((x, y) => ordemTurma(x.turma).localeCompare(ordemTurma(y.turma), 'pt-BR', { numeric: true }))) {
+    const chave = `${a.escola_id}|${a.turma ?? 'Turma não informada'}`;
+    if (!grupos.has(chave)) grupos.set(chave, []);
+    grupos.get(chave)!.push(a);
+  }
+  for (const lista of grupos.values()) {
+    lista.sort((x, y) => {
+      const rx = refs.get(x.id), ry = refs.get(y.id);
+      if (rx && ry) return rx.localeCompare(ry, 'pt-BR', { numeric: true });
+      if (rx) return -1;
+      if (ry) return 1;
+      return normalizar(x.nome).localeCompare(normalizar(y.nome), 'pt-BR');
+    });
+  }
+  const temRefs = refs.size > 0;
   const titulo = escolas.length === 1 ? escolas[0].nome : 'Formandos inscritos';
   const quando = escolas
     .filter((e) => e.data_cerimonia)
@@ -140,8 +174,17 @@ consultaRoutes.get('/consulta/:token', async (c) => {
             </header>
             <main>
               <p class="aviso">Dados pessoais de alunos, inclusive menores de idade. Uso exclusivo da organização: não compartilhe este link.</p>
-              {alunos.map((a) => {
+              {[...grupos.entries()].map(([chave, doGrupo]) => (
+                <section data-turma={chave}>
+                  <div class="turma">
+                    {chave.split('|')[1]}
+                    <span>
+                      {doGrupo.length} inscrito{doGrupo.length === 1 ? '' : 's'}
+                    </span>
+                  </div>
+              {doGrupo.map((a) => {
                 const lista = porAluno.get(a.id) ?? [];
+                const ref = refs.get(a.id);
                 const pessoas = 1 + a.qtd_acompanhantes + a.qtd_extras;
                 const busca = normalizar(
                   [a.nome, a.turma ?? '', a.codigo ?? '', (a.telefone ?? '').replace(/\D/g, ''), ...lista.map((x) => x.nome)].join(' ')
@@ -149,6 +192,7 @@ consultaRoutes.get('/consulta/:token', async (c) => {
                 return (
                   <article class="card" data-busca={busca}>
                     <h2>
+                      {ref ? <span class="num">{ref}</span> : temRefs ? <span class="num novo">fora do PDF</span> : null}
                       {a.nome}
                       <span class="pessoas">
                         {pessoas} {pessoas === 1 ? 'pessoa' : 'pessoas'}
@@ -188,6 +232,8 @@ consultaRoutes.get('/consulta/:token', async (c) => {
                   </article>
                 );
               })}
+                </section>
+              ))}
               <p class="vazio" id="vazio" hidden>
                 Nenhum inscrito com esse nome.
               </p>
