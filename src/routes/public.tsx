@@ -769,6 +769,18 @@ publicRoutes.get('/c/:codigo', async (c) => {
               </div>
             )}
 
+            {podeAcrescentar(aluno, escola, semFicha) > 0 && (
+              <div class="msg msg-ok nao-imprime">
+                <b>Esqueceu de colocar algum acompanhante?</b> Você ainda pode acrescentar até{' '}
+                {podeAcrescentar(aluno, escola, semFicha)} ao seu ingresso, enquanto houver lugar na formatura.
+                <div class="linha-acoes" style="margin-top:12px">
+                  <a class="botao botao-borda botao-largo-mobile" href={`/c/${aluno.codigo}/acrescentar`}>
+                    Acrescentar acompanhante
+                  </a>
+                </div>
+              </div>
+            )}
+
             <div class="linha-acoes nao-imprime">
               {escola.link_grupo_whatsapp && (
                 <a class="botao botao-verde botao-largo-mobile" href={escola.link_grupo_whatsapp}>
@@ -902,6 +914,160 @@ publicRoutes.post('/c/:codigo/fichas', async (c) => {
     aluno_id: aluno.id,
     escola_id: escola.id,
     detalhe: `${fichas.length} ficha(s) preenchida(s) pelo ingresso`,
+  });
+  return c.redirect(`/c/${aluno.codigo}`);
+});
+
+// ---------- Acompanhantes esquecidos (dentro do direito de 3, se houver lugar) ----------
+/** Quantos acompanhantes o aluno ainda pode acrescentar pelo ingresso (0 se não puder). */
+function podeAcrescentar(aluno: Aluno, escola: Escola, semFicha: number): number {
+  if (prazoEncerrado(escola) || aluno.qtd_espera > 0 || semFicha > 0) return 0;
+  return Math.max(0, VAGAS_POR_ALUNO - aluno.qtd_acompanhantes);
+}
+
+async function semFichaDoAluno(db: D1Database, aluno: Aluno): Promise<number> {
+  return (await fichasFaltando(db, aluno)).length;
+}
+
+const FormAcrescentar = (p: { aluno: Aluno; escola: Escola; max: number; erros?: string[]; valores?: Valores; usuario: SessUser | null }) => {
+  const v = p.valores ?? {};
+  const escolha = v['qtd_acompanhantes'] ?? '';
+  const qtd = parseInt(escolha, 10);
+  const jaTem = p.aluno.qtd_acompanhantes + p.aluno.qtd_extras;
+  return (
+    <Layout titulo="Acrescentar acompanhantes" usuario={p.usuario}>
+      <FaixaPagina
+        estreito
+        voltar={{ href: `/c/${p.aluno.codigo}`, texto: 'Voltar para o ingresso' }}
+        kicker={p.escola.nome}
+        titulo={p.aluno.nome}
+        lead={`Hoje: ${jaTem} acompanhante${jaTem === 1 ? '' : 's'}. Você ainda pode acrescentar até ${p.max}.`}
+      />
+      <main class="wrap wrap-estreito">
+        <div class="cartao cartao-destaque puxa-cima">
+          {p.erros && p.erros.length > 0 && (
+            <Msg tipo="erro">
+              {p.erros.length === 1 ? (
+                p.erros[0]
+              ) : (
+                <>
+                  Confira estes campos:
+                  <ul class="lista-erros">
+                    {p.erros.map((e) => (
+                      <li>{e}</li>
+                    ))}
+                  </ul>
+                </>
+              )}
+            </Msg>
+          )}
+          <form method="post" action={`/c/${p.aluno.codigo}/acrescentar`}>
+            <label>Quantos acompanhantes quer acrescentar?</label>
+            <div class="opcoes">
+              {Array.from({ length: p.max }, (_, k) => String(k + 1)).map((o) => (
+                <label class={escolha === o ? 'opcao marcada' : 'opcao'}>
+                  <input type="radio" name="qtd_acompanhantes" value={o} required checked={escolha === o} />
+                  <b>{o}</b>
+                  <span>{o === '1' ? 'pessoa' : 'pessoas'}</span>
+                </label>
+              ))}
+            </div>
+            {Array.from({ length: p.max }, (_, k) => k + 1).map((i) => {
+              const ligada = !isNaN(qtd) && i <= qtd;
+              return (
+                <fieldset class="ficha" data-acomp={String(i)} hidden={!ligada} disabled={!ligada}>
+                  <legend>Acompanhante {jaTem + i}</legend>
+                  <CamposPessoa prefixo={`acomp${i}`} v={v} comNome mesmoEndereco={!!p.aluno.endereco} />
+                </fieldset>
+              );
+            })}
+            <label class="concordo">
+              <input type="checkbox" name="confirmo" value="1" required />
+              <span>
+                Confirmo que os dados acima estão corretos e que cada pessoa leva 1 litro de leite no dia da formatura.
+              </span>
+            </label>
+            <div class="linha-acoes">
+              <button class="botao botao-verde botao-largo" type="submit">
+                Acrescentar ao ingresso
+              </button>
+            </div>
+          </form>
+        </div>
+      </main>
+      <script dangerouslySetInnerHTML={{ __html: JS_OPCOES + JS_FICHAS }} />
+    </Layout>
+  );
+};
+
+publicRoutes.get('/c/:codigo/acrescentar', async (c) => {
+  const dados = await carregarPorCodigo(c);
+  if (!dados) return c.notFound();
+  const max = podeAcrescentar(dados.aluno, dados.escola, await semFichaDoAluno(c.env.DB, dados.aluno));
+  if (max === 0) return c.redirect(`/c/${dados.aluno.codigo}`);
+  return c.html(<FormAcrescentar {...dados} max={max} usuario={c.get('usuario')} />);
+});
+
+publicRoutes.post('/c/:codigo/acrescentar', async (c) => {
+  const dados = await carregarPorCodigo(c);
+  if (!dados) return c.notFound();
+  const { aluno, escola } = dados;
+  const db = c.env.DB;
+  const max = podeAcrescentar(aluno, escola, await semFichaDoAluno(db, aluno));
+  if (max === 0) return c.redirect(`/c/${aluno.codigo}`);
+
+  const corpo = await c.req.parseBody();
+  const v: Valores = {};
+  for (const [k, val] of Object.entries(corpo)) if (typeof val === 'string') v[k] = val.trim();
+  const erros: string[] = [];
+  const qtd = parseInt(v['qtd_acompanhantes'] ?? '', 10);
+  const jaTem = aluno.qtd_acompanhantes + aluno.qtd_extras;
+  const fichas: (ReturnType<typeof lerPessoa> & { ordem: number })[] = [];
+  if (isNaN(qtd) || qtd < 1 || qtd > max) {
+    erros.push('Escolha quantos acompanhantes quer acrescentar.');
+  } else {
+    for (let i = 1; i <= qtd; i++)
+      fichas.push({ ordem: jaTem + i, ...lerPessoa(v, erros, `acomp${i}`, `Acompanhante ${jaTem + i}`, true, aluno.endereco ?? undefined) });
+  }
+  if (erros.length > 0) {
+    return c.html(<FormAcrescentar aluno={aluno} escola={escola} max={max} erros={erros} valores={v} usuario={c.get('usuario')} />);
+  }
+
+  // Só acrescenta se o ingresso não mudou desde que a página foi lida e se ainda
+  // há lugar livre na formatura (descontada a fila de espera), tudo no mesmo comando.
+  const resultados = await db.batch([
+    db.prepare(
+      `UPDATE alunos SET qtd_acompanhantes = qtd_acompanhantes + ?
+       WHERE id = ? AND codigo = ? AND qtd_acompanhantes = ? AND qtd_extras = ? AND qtd_espera = 0
+         AND qtd_acompanhantes + ? <= ${VAGAS_POR_ALUNO}
+         AND ${SQL_SALDO_LIVRE} >= ?`
+    ).bind(qtd, aluno.id, aluno.codigo, aluno.qtd_acompanhantes, aluno.qtd_extras, qtd, escola.id, escola.id, qtd),
+    ...fichas.map((f) =>
+      db.prepare(
+        `INSERT INTO acompanhantes (aluno_id, ordem, nome, endereco, data_nascimento, telefone, situacao)
+         SELECT id, ?, ?, ?, ?, ?, 'confirmado' FROM alunos
+         WHERE id = ? AND codigo = ? AND ? <= qtd_acompanhantes + qtd_extras
+           AND NOT EXISTS (SELECT 1 FROM acompanhantes WHERE aluno_id = ? AND ordem = ?)`
+      ).bind(f.ordem, f.nome, f.endereco, f.nascimento, f.telefone, aluno.id, aluno.codigo, f.ordem, aluno.id, f.ordem)
+    ),
+  ]);
+  if (!resultados[0].meta.changes) {
+    return c.html(
+      <FormAcrescentar
+        aluno={aluno}
+        escola={escola}
+        max={max}
+        valores={v}
+        usuario={c.get('usuario')}
+        erros={['Não há lugares sobrando na formatura para acrescentar essa quantidade agora. Tente com menos acompanhantes ou fale com a comissão da escola.']}
+      />
+    );
+  }
+  await registrarAuditoria(db, {
+    acao: 'acompanhantes_acrescentados',
+    aluno_id: aluno.id,
+    escola_id: escola.id,
+    detalhe: `+${qtd} acompanhante(s) pelo ingresso (${aluno.qtd_acompanhantes} -> ${aluno.qtd_acompanhantes + qtd})`,
   });
   return c.redirect(`/c/${aluno.codigo}`);
 });
