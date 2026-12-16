@@ -171,7 +171,7 @@ adminRoutes.get('/admin/escolas/nova', (c) => {
           <form method="post" action="/admin/escolas/nova">
             <label for="ne-nome">Nome da escola</label>
             <input id="ne-nome" type="text" name="nome" required minlength={3} placeholder="E.E. Professora..." />
-            <label for="ne-cap">Limite de pessoas na formatura <span class="opcional">(se vazio, 1000)</span></label>
+            <label for="ne-cap">Limite de pessoas na formatura <span class="opcional">(se vazio, 600)</span></label>
             <input id="ne-cap" type="number" name="capacidade" min="1" />
             <div class="duas-col">
               <div>
@@ -261,7 +261,7 @@ async function paginaEscola(c: any, escolaId: number, aviso?: { ok?: string; err
           <form method="post" action={`/admin/escolas/${escola.id}`}>
             <label for="ee-nome">Nome</label>
             <input id="ee-nome" type="text" name="nome" value={escola.nome} required minlength={3} />
-            <label for="ee-cap">Limite de pessoas na formatura <span class="opcional">(se vazio, 1000)</span></label>
+            <label for="ee-cap">Limite de pessoas na formatura <span class="opcional">(se vazio, 600)</span></label>
             <input id="ee-cap" type="number" name="capacidade" min="1" value={escola.capacidade ?? ''} />
             <div class="duas-col">
               <div>

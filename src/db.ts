@@ -90,11 +90,11 @@ export const MAX_EXTRAS_PEDIDO = 1;
 /** Lugares que cada aluno da lista reserva até se inscrever: ele e mais 4 acompanhantes. */
 export const RESERVA_POR_ALUNO = 5;
 /** Limite de pessoas por formatura quando a escola não tem um próprio. */
-export const CAPACIDADE_PADRAO = 1000;
+export const CAPACIDADE_PADRAO = 600;
 
 /**
  * Lugares sobrando na formatura (SQL, dois parâmetros: escola_id, escola_id).
- * Limite da escola (padrão 1000) menos o que está reservado: cada aluno ainda
+ * Limite da escola (padrão 600) menos o que está reservado: cada aluno ainda
  * não inscrito reserva 5 lugares (ele + 4); quem se inscreveu ocupa só o que
  * usou (ele + acompanhantes + extras). Quem leva menos deixa lugar sobrando.
  */
